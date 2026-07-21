@@ -20,6 +20,10 @@ class ModuleManager(QObject):
         print("loading modules from repository")
         # This is a simplified dynamic loading. For production, consider entry points.
         for item in os.listdir(path):
+            # This application instance is dedicated to Mohamed's module.
+            # Keep the other student modules on disk, but do not expose them.
+            if item != "mohamed":
+                continue
             print(item)
             module_path = os.path.join(path, item)
             if os.path.isdir(module_path) and not item.startswith('__'):

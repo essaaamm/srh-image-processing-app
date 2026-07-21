@@ -135,6 +135,14 @@ class MainWindow(QMainWindow):
     def update_napari_viewer(self, image_data: np.ndarray, metadata: dict, session_id: str):
         """Routes image data to the correct viewer based on metadata."""
         layer_name = metadata.get('layer_name')
+
+        # Never feed an RGB layer a 2-D array (or vice versa).  Replacing the
+        # layer is inexpensive here and avoids Napari transform/broadcast
+        # errors when switching between effects.
+        image_data = np.asarray(image_data)
+        if image_data.size == 0 or image_data.ndim < 2 or any(size == 0 for size in image_data.shape):
+            print(f"Warning: refusing empty image with shape {image_data.shape}")
+            return
         
         viewer_to_update = None
         if layer_name == 'Original':
@@ -149,17 +157,16 @@ class MainWindow(QMainWindow):
             print(f"Warning: Unknown layer name '{layer_name}'. Not displaying.")
             return
 
-        # To avoid KeyError on rapid layer removal/addition, update the layer
-        # data if the layer exists, otherwise add a new layer.
-        try:
-            layer = viewer_to_update.layers[layer_name]
-            layer.data = image_data
-            layer.contrast_limits = metadata.get('contrast_limits', (image_data.min(), image_data.max()))
-            layer.visible = True
-        except KeyError:
-            # Layer doesn't exist, so add it
-            viewer_to_update.add_image(image_data, name=layer_name, contrast_limits=metadata.get('contrast_limits'))
-            viewer_to_update.reset_view()
+        if layer_name in viewer_to_update.layers:
+            viewer_to_update.layers.remove(layer_name)
+        finite = image_data[np.isfinite(image_data)] if np.issubdtype(image_data.dtype, np.number) else image_data
+        limits = metadata.get('contrast_limits')
+        if limits is None and finite.size:
+            limits = (float(finite.min()), float(finite.max()))
+            if limits[0] == limits[1]: limits = (limits[0], limits[0] + 1.0)
+        viewer_to_update.add_image(image_data, name=layer_name, rgb=bool(metadata.get('rgb', False)), contrast_limits=limits)
+        viewer_to_update.dims.ndisplay = 2
+        viewer_to_update.reset_view()
 
     def _sync_processed_viewer_camera(self, event):
         """Syncs the processed viewer camera to the original viewer's camera."""
